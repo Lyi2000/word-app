@@ -51,14 +51,12 @@ input[type=text], input[type=search], select, textarea {
 input:focus, select:focus, textarea:focus { border-color: var(--primary); background: #fff; }
 .check { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 15px; }
 .check input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--primary); }
-.type-row { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
-.type-row label {
-  display: flex; align-items: center; gap: 5px;
-  border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px;
-  font-size: 14px; background: #fafbfd; cursor: pointer;
+.sub-row {
+  display: flex; gap: 8px; align-items: center; margin-bottom: 8px;
+  padding: 6px 8px; background: #f7f9fd; border-radius: 10px;
 }
-.type-row label.on { border-color: var(--primary); background: #eef3ff; color: var(--primary-dark); }
-.type-row input { accent-color: var(--primary); }
+.sub-row .tag { flex: none; }
+.sub-row input { flex: 1; margin-bottom: 0; min-width: 0; }
 .field-label { font-size: 13px; color: var(--muted); margin: 6px 0; }
 .dir-checks { margin-bottom: 10px; }
 .dir-check-item {
@@ -172,6 +170,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
 .derived-box .word-row { border-left-color: #c7d4f5; }
 .word-row .w-text { font-size: 16px; font-weight: 600; }
 .word-row .mini { margin-left: 6px; }
+.derived-box { margin-left: 0; }
+/* 子词行：清掉从父行继承的双重缩进，只保留一点点偏移 */
+.derived-box .word-row { padding-left: 0; margin-left: 8px; }
+.word-tip {
+  width: 100%; background: #fff8e6; border: 1px solid #f5dfad;
+  border-radius: 8px; padding: 8px 10px; font-size: 14px; color: #8a6d1a;
+}
 .word-meaning {
   display: none; margin-top: 6px; padding: 8px 10px; background: #f4f7ff;
   border-radius: 8px; font-size: 14px; line-height: 1.6;
@@ -204,6 +209,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
 .mode-btn.learn { background: linear-gradient(135deg, #4a7dff, #6f9bff); }
 .mode-btn.review { background: linear-gradient(135deg, #2fa96e, #55c48f); }
 .mode-btn.rand { background: linear-gradient(135deg, #f5a623, #f7bc55); }
+.mode-btn.wrong { background: linear-gradient(135deg, #e5484d, #ef6b6f); }
 .progress { text-align: center; color: var(--muted); font-size: 14px; padding: 4px 0 10px; }
 .word-card { text-align: center; }
 .word-line { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 14px 0 6px; }
@@ -275,33 +281,35 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
   <section class="page" id="page-entry">
     <div class="card">
       <h2>目录管理</h2>
-      <div id="dirTreeEntry" class="tree"></div>
       <div class="row">
         <input id="newRootDirName" type="text" placeholder="目录名称，如：四级词汇 / Unit 1">
         <button class="btn primary" id="addRootDirBtn">添加根目录</button>
       </div>
-<!--      <p class="hint">目录支持无限层级（单词书 → Unit → Lesson）。删除目录不会删除单词，只是解除归属。</p>-->
+      <div id="dirTreeEntry" class="tree"></div>
+      <p class="hint">目录支持无限层级（单词书 → Unit → Lesson）。删除目录不会删除单词，只是解除归属。</p>
     </div>
 
     <div class="card">
       <h2 id="wordFormTitle">录入单词</h2>
       <form id="wordForm">
-<!--        <div class="field-label">所属目录 / 所属单词 *（点击 ▸ 展开，默认折叠）</div>-->
+        <div class="field-label">所属目录 / 所属单词 *（点击 ▸ 展开，默认折叠）</div>
         <div id="wDirs" class="dir-checks"></div>
         <p class="hint" id="treeHint">普通单词：勾选目录（可多选）。</p>
 
         <input type="text" id="wText" placeholder="单词 *" autocomplete="off" autocapitalize="off">
 
-        <div class="type-row" id="typeRow">
-          <label id="lblDerived"><input type="checkbox" name="wordType" value="derived"> 派生词</label>
-          <label id="lblExtension"><input type="checkbox" name="wordType" value="extension"> 扩展词</label>
-          <label id="lblSynonym"><input type="checkbox" name="wordType" value="synonym"> 同义词</label>
-        </div>
-<!--        <p class="hint" id="typeHint">不选则为普通单词。三者只能选一个。</p>-->
-
-        <div class="field-label">词性与意思 *（至少一条）<span id="senseHint" hidden>（同义词可不填，添加后意思与所属单词相同）</span></div>
+        <div class="field-label">词性与意思 *（至少一条）</div>
         <div id="senseRows"></div>
         <button type="button" class="btn ghost small" id="addSenseBtn">添加词性 / 意思</button>
+
+        <div class="field-label">添加关联词（选填，保存后挂在上面这个单词下面）</div>
+        <div id="subRows"></div>
+        <div class="row" style="flex-wrap:wrap">
+          <button type="button" class="btn ghost small" id="addDerivedBtn">添加派生词</button>
+          <button type="button" class="btn ghost small" id="addExtensionBtn">添加扩展词</button>
+          <button type="button" class="btn ghost small" id="addSynonymBtn">添加同义词</button>
+        </div>
+        <p class="hint" id="subHint">派生词/扩展词每行一个单词（可填意思，不填则与主词相同）；同义词一行可填多个，用逗号分隔，意思与主词相同。</p>
 
         <textarea id="wTip" rows="2" placeholder="提示（选填），如：词根 spect 表示「看」"></textarea>
 
@@ -359,8 +367,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
         <button class="mode-btn learn" data-mode="learn"><b>背新单词</b><span id="learnCount"></span></button>
         <button class="mode-btn review" data-mode="review"><b>复习单词</b><span id="reviewCount"></span></button>
         <button class="mode-btn rand" data-mode="random"><b>随机背词</b><span id="randomCount"></span></button>
+        <button class="mode-btn wrong" data-mode="wrong"><b>错词强化</b><span id="wrongCount"></span></button>
       </div>
-      <p class="hint">规则：「背新单词」「复习单词」完成的词按艾宾浩斯曲线（1/2/4/7/15/30/60 天）安排复习，<br>「随机背词」不改变复习计划。</p>
+      <p class="hint">规则：「错词强化」= 7 天内背过的词，按不认识次数倒序（相同按模糊次数倒序），取本次数量打乱顺序背；<br>「背新单词」「复习单词」「错词强化」完成的词严格按艾宾浩斯曲线（1/2/4/7/15/30/60 天）安排复习，当天没背的顺延出现；<br>「随机背词」不改变复习计划。</p>
     </div>
 
     <div id="studyCard" hidden>
@@ -590,11 +599,10 @@ function childWords(pid) {
   return wordList().filter(w => (w.parentIds || []).indexOf(pid) !== -1).sort(byCreation);
 }
 
-/* 目录直属的根级单词：普通词 + 有自己目录的扩展词 */
+/* 目录直属的根级单词：只显示普通单词（扩展词一律作为子词挂在所属单词下面） */
 function dirRootWords(dirId) {
   return wordList()
-    .filter(w => (w.type === 'base' || w.type === 'extension') &&
-                 (w.dirIds || []).indexOf(dirId) !== -1)
+    .filter(w => w.type === 'base' && (w.dirIds || []).indexOf(dirId) !== -1)
     .sort(byCreation);
 }
 
@@ -666,9 +674,14 @@ function reviewWord(w, worst) {
     s.level = 0;
   }
 
-  const days = (worst === 2) ? (s.level === 1 ? 1 : INTERVALS[s.level]) : 1;
-  /* 漏背顺延：认识的情况按原计划日期起算（若已过期则从今天） */
-  const base = (worst === 2 && s.due && s.due > t) ? s.due : t;
+  /* 严格按艾宾浩斯曲线：第 N 次认识后的间隔取 INTERVALS 序列
+     （认识 1 次后 1 天，2 次后 2 天，之后 4/7/15/30/60 天） */
+  const days = (worst === 2)
+    ? INTERVALS[Math.min(Math.max(s.level - 1, 0), INTERVALS.length - 1)]
+    : 1;
+  /* 当天没背/没复习的词会一直顺延出现（due <= 今天都会出现在复习队列），
+     完成时：按期复习的以原计划日期为锚点保持节奏，漏背的以今天为锚点重新起算 */
+  const base = (worst === 2 && s.due && s.due >= t) ? s.due : t;
   s.due = addDays(base, days);
   s.last = t;
   saveState();
@@ -703,21 +716,9 @@ function speakOffline(text) {
   speechSynthesis.speak(u);
 }
 
-/* ---------- 单词拼写校验（免费词典 API，成功结果本会话内缓存） ---------- */
-
+/* ---------- 拼写校验：已按需求移除，不做校验直接添加 ---------- */
 const spellOK = new Set();
-
-function checkSpelling(word) {
-  const key = word.toLowerCase();
-  if (spellOK.has(key)) return Promise.resolve({ ok: true });
-  return fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(word))
-    .then(r => {
-      if (r.status === 404) return { ok: false };
-      if (r.ok) { spellOK.add(key); return { ok: true }; }
-      return { ok: true }; // 其它状态不拦截
-    })
-    .catch(() => ({ netFail: true })); // 断网：交给用户确认
-}
+function checkSpelling(word) { return Promise.resolve({ ok: true }); }
 
 /* ---------- 备份 / 恢复 ---------- */
 
@@ -782,28 +783,12 @@ function importData(file) {
 /* ================= 录入页 ================= */
 
 let editingWordId = null;
-let selectedParentWordId = null;      // 派生词/同义词：选中的父单词（单选）
-const selectedParentIds = new Set();  // 扩展词：选中的父单词（多选）
+const removedChildIds = new Set();    // 编辑时删除的关联词 id
 const formCheckedDirs = new Set();    // 表单目录勾选
 const expandedMgmtDirs = new Set();   // 目录管理树展开状态
 const expandedFormDirs = new Set();   // 表单目录树展开
 const expandedFormWords = new Set();  // 表单树中展开显示子词的单词
 let lastAddedWordId = null;           // 最近新增的普通单词（表单树中高亮）
-
-function getFormType() {
-  const r = document.querySelector('input[name="wordType"]:checked');
-  return r ? r.value : 'base';
-}
-
-function setType(type) {
-  document.querySelectorAll('input[name="wordType"]').forEach(c => {
-    c.checked = (c.value === type);
-  });
-  document.querySelectorAll('.type-row label').forEach(l => l.classList.remove('on'));
-  const on = document.querySelector(`#lbl${type.charAt(0).toUpperCase() + type.slice(1)}`);
-  if (on && type !== 'base') on.classList.add('on');
-  onTypeChange(type);
-}
 
 function initEntry() {
   document.getElementById('addRootDirBtn').addEventListener('click', () => {
@@ -842,15 +827,6 @@ function initEntry() {
     }
   });
 
-  /* checkbox：勾选 = 选择该类型；取消勾选 = 取消类型回到普通单词。
-     同一时刻最多只有一个被勾选（setType 强制互斥），
-     所以“取消勾选的那个”必然是当前已选类型，即再次点击取消 */
-  document.getElementById('typeRow').addEventListener('change', e => {
-    const input = e.target.closest('input[name="wordType"]');
-    if (!input) return;
-    setType(input.checked ? input.value : 'base');
-  });
-
   document.getElementById('wDirs').addEventListener('click', e => {
     const btn = e.target.closest('button[data-act="ftoggle"]');
     if (!btn) return;
@@ -864,30 +840,6 @@ function initEntry() {
     if (inp.matches('input[data-dir]')) {
       if (inp.checked) formCheckedDirs.add(inp.dataset.dir);
       else formCheckedDirs.delete(inp.dataset.dir);
-      return;
-    }
-    if (inp.matches('input[data-word]')) {
-      const type = getFormType();
-      const wid = inp.dataset.word;
-      if (!inp.checked) {
-        selectedParentIds.delete(wid);
-        if (selectedParentWordId === wid) selectedParentWordId = null;
-        renderFormDirTree();
-        return;
-      }
-      const w = getWord(wid);
-      if (!isBase(w)) { inp.checked = false; alert('只能选择未派生的普通单词作为所属单词'); return; }
-      if (type === 'extension') {
-        selectedParentIds.add(wid);
-      } else {
-        // 派生词/同义词：单选
-        selectedParentIds.clear();
-        selectedParentWordId = wid;
-        document.querySelectorAll('#wDirs input[data-word]').forEach(cb => {
-          if (cb !== inp) cb.checked = false;
-        });
-      }
-      renderFormDirTree();
     }
   });
 
@@ -897,6 +849,18 @@ function initEntry() {
     if (btn) {
       if (document.querySelectorAll('.sense-row').length > 1) btn.closest('.sense-row').remove();
     }
+  });
+
+  /* 关联词行：派生词 / 扩展词 / 同义词 */
+  document.getElementById('addDerivedBtn').addEventListener('click', () => addSubRow('derived'));
+  document.getElementById('addExtensionBtn').addEventListener('click', () => addSubRow('extension'));
+  document.getElementById('addSynonymBtn').addEventListener('click', () => addSubRow('synonym'));
+  document.getElementById('subRows').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-act="rm-sub"]');
+    if (!btn) return;
+    const row = btn.closest('.sub-row');
+    if (row.dataset.cid) removedChildIds.add(row.dataset.cid); // 编辑模式：标记删除已有子词
+    row.remove();
   });
 
   document.getElementById('wordForm').addEventListener('submit', onWordSubmit);
@@ -954,24 +918,17 @@ function renderEntryDirTree() {
   })(state.dirs, 0, box);
 }
 
-/* ---------- 表单：目录树（目录 → 单词 → 子词），按类型控制勾选 ---------- */
+/* ---------- 表单：目录树（目录 → 单词 → 子词，仅展示结构；目录可勾选） ---------- */
 
 function renderFormDirTree() {
   const box = document.getElementById('wDirs');
-  const type = getFormType();
-  if (!state.dirs.length) { box.innerHTML = '<p class="hint">请先在上方添加目录</p>'; updateFormHints(type); return; }
+  if (!state.dirs.length) { box.innerHTML = '<p class="hint">请先在上方添加目录</p>'; return; }
   box.innerHTML = '';
-  const dirsDisabled = (type === 'derived' || type === 'synonym');
 
   (function renderDirs(nodes, depth, parent) {
     nodes.forEach(n => {
       const words = dirRootWords(n.id);
       const hasSub = n.children.length > 0 || words.length > 0;
-      const autoOn = dirsDisabled && type !== 'extension' && selectedParentWordId &&
-                     (getWord(selectedParentWordId) || {}).dirIds;
-      const checked = dirsDisabled
-        ? !!(autoOn && autoOn.indexOf(n.id) !== -1)
-        : formCheckedDirs.has(n.id);
       const item = document.createElement('div');
       item.className = 'dir-check-item';
       item.style.setProperty('--depth', depth);
@@ -979,7 +936,7 @@ function renderFormDirTree() {
         ${hasSub
           ? `<button type="button" class="w-arrow" data-act="ftoggle" data-kind="dir" data-tid="${n.id}">${expandedFormDirs.has(n.id) ? '▾' : '▸'}</button>`
           : '<span class="w-arrow-spacer"></span>'}
-        <input type="checkbox" data-dir="${n.id}" ${checked ? 'checked' : ''} ${dirsDisabled ? 'disabled' : ''}>
+        <input type="checkbox" data-dir="${n.id}" ${formCheckedDirs.has(n.id) ? 'checked' : ''}>
         <span class="dir-name">${esc(n.name)}</span>
         <span class="dir-count">${wordsUnderDir(n.id, true).length}词</span>`;
       parent.appendChild(item);
@@ -987,84 +944,34 @@ function renderFormDirTree() {
         const children = document.createElement('div');
         children.className = 'node-children';
         renderDirs(n.children, depth + 1, children);
-        words.forEach(w => renderFormWordNode(w, depth + 1, children, type));
+        words.forEach(w => renderFormWordNode(w, depth + 1, children));
         parent.appendChild(children);
       }
     });
   })(state.dirs, 0, box);
-  updateFormHints(type);
 }
 
-function renderFormWordNode(w, depth, parent, type) {
+function renderFormWordNode(w, depth, parent) {
   const kids = childWords(w.id);
   const expanded = expandedFormWords.has(w.id);
   const item = document.createElement('div');
   item.className = 'dir-check-item form-word-node' +
-    (lastAddedWordId === w.id && type === 'base' ? ' hl' : '');
+    (lastAddedWordId === w.id ? ' hl' : '');
   item.style.setProperty('--depth', depth);
-  const checked = type === 'extension'
-    ? selectedParentIds.has(w.id)
-    : selectedParentWordId === w.id;
-  const disabled = type === 'base';
   const typeTag = TYPE_LABEL[w.type] ? `<span class="dir-count">${TYPE_LABEL[w.type]}</span>` : '';
   item.innerHTML = `
     ${kids.length
       ? `<button type="button" class="w-arrow" data-act="ftoggle" data-kind="word" data-tid="${w.id}">${expanded ? '▾' : '▸'}</button>`
       : '<span class="w-arrow-spacer"></span>'}
-    <input type="checkbox" data-word="${w.id}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
     <span class="dir-name">${esc(w.text)}</span>
     ${typeTag}`;
   parent.appendChild(item);
   if (kids.length && expanded) {
     const children = document.createElement('div');
     children.className = 'node-children';
-    kids.forEach(c => renderFormWordNode(c, depth + 1, children, type));
+    kids.forEach(c => renderFormWordNode(c, depth + 1, children));
     parent.appendChild(children);
   }
-}
-
-function onTypeChange(forcedType) {
-  const type = forcedType || getFormType();
-
-  if (type === 'base') {
-    selectedParentIds.clear();
-    selectedParentWordId = null;
-    // 恢复上次勾选的目录
-    formCheckedDirs.clear();
-    (state.settings.lastDirIds || []).forEach(id => {
-      if (findDir(id)) formCheckedDirs.add(id);
-    });
-  } else if (type === 'extension') {
-    selectedParentWordId = null;
-    if (!formCheckedDirs.size) {
-      (state.settings.lastDirIds || []).forEach(id => {
-        if (findDir(id)) formCheckedDirs.add(id);
-      });
-    }
-  } else {
-    // 派生词/同义词：目录跟随父单词
-    formCheckedDirs.clear();
-    // 若已有多个勾选的父词（从扩展词切过来），保留第一个
-    if (selectedParentIds.size) {
-      selectedParentWordId = [...selectedParentIds][0];
-    }
-    selectedParentIds.clear();
-    if (selectedParentWordId && !isBase(getWord(selectedParentWordId))) selectedParentWordId = null;
-  }
-  renderFormDirTree();
-}
-
-function updateFormHints(type) {
-  const treeHint = document.getElementById('treeHint');
-  const senseHint = document.getElementById('senseHint');
-  const hints = {
-    base: '普通单词：勾选目录（可多选）。',
-    derived: '派生词：在树中勾选一个非派生词作为所属单词，目录自动跟随它。',
-    extension: '扩展词：在树中勾选一个或多个非派生词，并可自行勾选目录。',
-    synonym: '同义词：在树中勾选一个非派生词，可一次输入多个单词（用逗号分隔），意思自动与所属单词一致。'
-  };
-  treeHint.textContent = hints[type];
-  senseHint.hidden = type !== 'synonym';
 }
 
 /* ---------- 表单：词性 / 意思行 ---------- */
@@ -1090,92 +997,113 @@ function collectSenses() {
   })).filter(s => s.meaning);
 }
 
-/* ---------- 提交 / 编辑 / 重置 ---------- */
+/* ---------- 关联词行（派生词 / 扩展词 / 同义词） ---------- */
 
-function splitSynonyms(raw) {
+function addSubRow(type, text, meaning, cid) {
+  const row = document.createElement('div');
+  row.className = 'sub-row';
+  if (cid) row.dataset.cid = cid;
+  const label = TYPE_LABEL[type];
+  const wordPh = type === 'synonym'
+    ? '同义词，多个用逗号分隔，如：quick,fast'
+    : TYPE_LABEL[type] + '，如：quickly';
+  const meaningPh = type === 'synonym' ? '意思与主词相同' : '意思（选填，不填与主词相同）';
+  row.innerHTML = `
+    <span class="tag">${label}</span>
+    <input class="sub-word" type="text" placeholder="${wordPh}" value="${esc(text || '')}" autocapitalize="off">
+    ${type === 'synonym' ? '' : `<input class="sub-meaning" type="text" placeholder="${meaningPh}" value="${esc(meaning || '')}">`}
+    <button type="button" class="mini danger" data-act="rm-sub">删</button>`;
+  document.getElementById('subRows').appendChild(row);
+}
+
+function splitCommaWords(raw) {
   return raw.split(/[，,]/).map(s => s.trim()).filter(s => s);
 }
 
+/* 收集关联词行：返回 [{type, words:[], meaning}] */
+function collectSubRows() {
+  return [...document.querySelectorAll('#subRows .sub-row')].map(r => ({
+    cid: r.dataset.cid || null,
+    type: r.querySelector('.tag').textContent === '派生词' ? 'derived'
+        : r.querySelector('.tag').textContent === '扩展词' ? 'extension' : 'synonym',
+    words: splitCommaWords(r.querySelector('.sub-word').value),
+    meaning: (r.querySelector('.sub-meaning') || {}).value ? r.querySelector('.sub-meaning').value.trim() : ''
+  })).filter(x => x.words.length);
+}
+
+/* ---------- 提交 / 编辑 / 重置 ---------- */
+
 async function onWordSubmit(e) {
   e.preventDefault();
-  const type = getFormType();
   const raw = document.getElementById('wText').value.trim();
   if (!raw) return alert('请输入单词');
-
-  const words = type === 'synonym' ? splitSynonyms(raw) : [raw];
-  if (!words.length) return alert('请输入单词');
-  if (type !== 'synonym' && words.length > 1) {
-    return alert('一次只能添加一个单词；要一次添加多个请使用「同义词」模式并用逗号分隔');
-  }
-
-  /* 所属单词校验 */
-  let parentIds = [];
-  if (type === 'derived' || type === 'synonym') {
-    if (!selectedParentWordId) {
-      return alert(type === 'derived' ? '派生词必须勾选一个所属的非派生词'
-                                      : '同义词必须勾选一个所属的非派生词');
-    }
-    if (!isBase(getWord(selectedParentWordId))) return alert('所属单词必须是未派生的普通单词');
-    parentIds = [selectedParentWordId];
-  } else if (type === 'extension') {
-    parentIds = [...selectedParentIds].filter(id => isBase(getWord(id)));
-    if (!parentIds.length) return alert('扩展词必须至少勾选一个所属的非派生词');
+  if (raw.split(/[，,]/).length > 1) {
+    return alert('主词一次只能添加一个单词；要一次添加多个请用下面的「添加同义词」');
   }
 
   /* 目录校验 */
-  let dirIds = [];
-  if (type === 'derived' || type === 'synonym') {
-    dirIds = (getWord(parentIds[0]).dirIds || []).slice();
-  } else {
-    dirIds = [...formCheckedDirs].filter(id => findDir(id));
-    if (type === 'base' && !dirIds.length) return alert('请至少勾选一个目录');
-    if (dirIds.length) state.settings.lastDirIds = dirIds;
-  }
+  const dirIds = [...formCheckedDirs].filter(id => findDir(id));
+  if (!dirIds.length) return alert('请至少勾选一个目录');
+  state.settings.lastDirIds = dirIds;
 
-  /* 意思校验 */
-  let senses = collectSenses();
-  if (type === 'synonym') {
-    if (!senses.length) {
-      const p = getWord(parentIds[0]);
-      senses = (p.senses || []).map(s => ({ pos: s.pos, meaning: s.meaning }));
-    }
-  } else if (!senses.length) {
-    return alert('请至少填写一条意思');
-  }
+  /* 主词意思校验 */
+  const senses = collectSenses();
+  if (!senses.length) return alert('请至少填写一条意思');
 
-  /* 拼写校验 */
-  for (const word of words) {
-    const r = await checkSpelling(word);
-    if (r.ok === false) {
-      return alert(`「${word}」拼写不正确或不是英文单词，无法添加`);
+  /* 关联词校验：同义词行必须有词；其它行词必填 */
+  const subs = collectSubRows();
+  for (const s of subs) {
+    if (!s.words.length) return alert('有关联词行没填写单词，请填写或删除该行');
+    if (s.type === 'derived' && s.words.length > 1) {
+      return alert('派生词每行只能填一个单词（多个请加多行）');
     }
-    if (r.netFail && !confirm(`无法联网校验「${word}」的拼写，确定要添加吗？`)) {
-      return;
+    if (s.type === 'extension' && s.words.length > 1) {
+      return alert('扩展词每行只能填一个单词（多个请加多行）');
     }
   }
 
   const tip = document.getElementById('wTip').value.trim();
 
   if (editingWordId) {
-    /* 编辑模式：更新当前单词；同义词多输入的部分作为新增词挂到同一父单词 */
+    /* 编辑主词 */
     const w = getWord(editingWordId);
-    w.text = words[0];
-    w.type = type;
-    w.parentIds = parentIds.slice();
+    w.text = raw;
     w.dirIds = dirIds.slice();
     w.senses = senses;
     w.tip = tip;
+    /* 处理被删除的关联词 */
+    removedChildIds.forEach(cid => {
+      if (state.words[cid]) deleteWord(cid);
+    });
+    removedChildIds.clear();
+    /* 新增/更新关联词 */
+    subs.forEach(s => {
+      const senses2 = s.meaning
+        ? [{ pos: '', meaning: s.meaning }]
+        : senses.map(x => ({ pos: x.pos, meaning: x.meaning }));
+      s.words.forEach(word => {
+        if (s.cid) {
+          const c = getWord(s.cid);
+          if (c) { c.text = word; c.senses = senses2; c.dirIds = dirIds.slice(); }
+        } else {
+          createWord({ text: word, type: s.type, parentIds: [w.id], dirIds: dirIds.slice(), senses: senses2, tip: '' });
+        }
+      });
+    });
     saveState();
-    if (type === 'synonym' && words.length > 1) {
-      words.slice(1).forEach(text => createWord({ text, type, parentIds, dirIds, senses, tip: '' }));
-    }
   } else {
-    if (type === 'synonym') {
-      words.forEach(text => createWord({ text, type, parentIds, dirIds, senses, tip: '' }));
-    } else {
-      const w = createWord({ text: words[0], type, parentIds, dirIds, senses, tip });
-      if (type === 'base') lastAddedWordId = w.id;
-    }
+    /* 新增：主词 + 各关联词 */
+    const main = createWord({ text: raw, type: 'base', parentIds: [], dirIds, senses, tip });
+    lastAddedWordId = main.id;
+    subs.forEach(s => {
+      const senses2 = s.meaning
+        ? [{ pos: '', meaning: s.meaning }]
+        : senses.map(x => ({ pos: x.pos, meaning: x.meaning }));
+      s.words.forEach(word => {
+        createWord({ text: word, type: s.type, parentIds: [main.id], dirIds: dirIds.slice(), senses: senses2, tip: '' });
+      });
+    });
+    saveState();
   }
 
   resetWordForm();
@@ -1188,24 +1116,16 @@ function editWord(id) {
   resetWordForm();
   editingWordId = id;
   document.getElementById('wText').value = w.text;
-  setType(w.type === 'base' ? 'base' : w.type);
   formCheckedDirs.clear();
-  selectedParentIds.clear();
-  selectedParentWordId = null;
-  if (w.type === 'extension') {
-    w.parentIds.forEach(pid => selectedParentIds.add(pid));
-    w.dirIds.forEach(did => { if (findDir(did)) formCheckedDirs.add(did); });
-  } else if (w.type === 'derived' || w.type === 'synonym') {
-    selectedParentWordId = w.parentIds[0] || null;
-  } else {
-    w.dirIds.forEach(did => { if (findDir(did)) formCheckedDirs.add(did); });
-  }
+  (w.dirIds || []).forEach(did => { if (findDir(did)) formCheckedDirs.add(did); });
   renderFormDirTree();
   const rows = document.getElementById('senseRows');
   rows.innerHTML = '';
   (w.senses || []).forEach(s => addSenseRow(s.pos, s.meaning));
   if (!w.senses || !w.senses.length) addSenseRow('n.', '');
   document.getElementById('wTip').value = w.tip || '';
+  /* 关联词回显 */
+  childWords(w.id).forEach(c => addSubRow(c.type, c.text, (c.senses || [])[0] ? c.senses[0].meaning : '', c.id));
   document.getElementById('saveWordBtn').textContent = '保存修改';
   document.getElementById('cancelEditBtn').hidden = false;
   switchTabTo('page-entry');
@@ -1216,10 +1136,8 @@ function editWord(id) {
 
 function resetWordForm() {
   editingWordId = null;
-  selectedParentWordId = null;
-  selectedParentIds.clear();
+  removedChildIds.clear();
   formCheckedDirs.clear();
-  setType('base');
   // 默认勾选上次使用的目录
   (state.settings.lastDirIds || []).forEach(id => {
     if (findDir(id)) formCheckedDirs.add(id);
@@ -1229,6 +1147,7 @@ function resetWordForm() {
   const rows = document.getElementById('senseRows');
   rows.innerHTML = '';
   addSenseRow('n.', '');
+  document.getElementById('subRows').innerHTML = '';
   document.getElementById('saveWordBtn').textContent = '保存';
   document.getElementById('cancelEditBtn').hidden = true;
 }
@@ -1316,6 +1235,13 @@ function onLibClick(e) {
     const wid = t.dataset.wid;
     if (revealedSet.has(wid)) revealedSet.delete(wid); else revealedSet.add(wid);
     updateMeaningVisibility();
+  } else if (act === 'tip') {
+    const row = t.closest('.word-row');
+    const tip = row && row.querySelector('.word-tip');
+    if (tip) {
+      tip.hidden = !tip.hidden;
+      t.textContent = tip.hidden ? '释义' : '收起';
+    }
   } else if (act === 'speak') {
     const w = getWord(t.dataset.wid);
     if (w) speak(w.text);
@@ -1370,17 +1296,18 @@ function buildWordRow(w, depth) {
     ${kids.length
       ? `<button class="w-arrow" data-act="wtoggle" data-wid="${w.id}">${expanded ? '▾' : '▸'}</button>`
       : '<span class="w-arrow-spacer"></span>'}
-    <span class="w-text${kids.length ? ' clickable' : ''}" ${kids.length ? `data-act="wtoggle" data-wid="${w.id}"` : ''}>${esc(w.text)}</span>
     ${TYPE_LABEL[w.type] ? `<span class="tag">${TYPE_LABEL[w.type]}</span>` : ''}
+    <span class="w-text${kids.length ? ' clickable' : ''}" ${kids.length ? `data-act="wtoggle" data-wid="${w.id}"` : ''}>${esc(w.text)}</span>
     <button class="mini icon" data-act="speak" data-wid="${w.id}">
       <svg viewBox="0 0 24 24" width="14" height="14"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path d="M16 8.5c1.6 1.4 1.6 5.6 0 7" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
-    <button class="mini" data-act="eye" data-wid="${w.id}">释义</button>
-    <div class="word-meaning">${sensesHTML(w)}</div>`;
+    <button class="mini" data-act="tip" data-wid="${w.id}">释义</button>
+    <div class="word-meaning">${sensesHTML(w)}</div>
+    <div class="word-tip" hidden>${w.tip ? '注释：' + esc(w.tip) : ''}</div>`;
   if (kids.length && expanded) {
     const box = document.createElement('div');
     box.className = 'derived-box';
-    kids.forEach(c => box.appendChild(buildWordRow(c, depth + 1)));
+    kids.forEach(c => box.appendChild(buildWordRow(c, depth))); // 不再累加深度，靠边框偏移一点
     wrap.appendChild(box);
   }
   return wrap;
@@ -1447,6 +1374,13 @@ function onWordListClick(e) {
   const id = btn.closest('[data-id]').dataset.id;
   const act = btn.dataset.act;
   if (act === 'speak') speak(getWord(id).text);
+  else if (act === 'tip') {
+    const tip = document.querySelector(`#wordList .word-tip[data-tip="${id}"]`);
+    if (tip) {
+      tip.hidden = !tip.hidden;
+      btn.textContent = tip.hidden ? '释义' : '收起';
+    }
+  }
   else if (act === 'edit') editWord(id);
   else if (act === 'del') {
     const w = getWord(id);
@@ -1492,9 +1426,11 @@ function renderWordList() {
       </div>
       <div class="word-item-btns">
         <button class="mini" data-act="speak">读音</button>
+        <button class="mini" data-act="tip">释义</button>
         <button class="mini" data-act="edit">编辑</button>
         <button class="mini danger" data-act="del">删除</button>
-      </div>`;
+      </div>
+      <div class="word-tip" data-tip="${w.id}" hidden>${sensesHTML(w)}</div>`;
     box.appendChild(item);
   });
 
@@ -1579,7 +1515,10 @@ function initStudy() {
     }
   });
 
-  document.getElementById('quitBtn').addEventListener('click', endStudy);
+  document.getElementById('quitBtn').addEventListener('click', () => {
+    if (session && !confirm('确定要结束本次学习吗？未完成的单词不会被记录。')) return;
+    endStudy();
+  });
   document.getElementById('backHomeBtn').addEventListener('click', endStudy);
 }
 
@@ -1608,6 +1547,29 @@ function updateStudyCounts() {
     all.filter(w => w.stats && w.stats.due <= t).length + ' 个待复习';
   document.getElementById('randomCount').textContent =
     all.length + ' 个单词';
+  document.getElementById('wrongCount').textContent =
+    wrongWords7Days(all).length + ' 个';
+}
+
+/* 7 天内背过的单词（按 stats.history 中的记录日期） */
+function wrongWords7Days(pool) {
+  const t = todayStr();
+  const limit = addDays(t, -7);
+  return pool.filter(w => w.stats && Array.isArray(w.stats.history) &&
+    w.stats.history.some(h => h.d >= limit));
+}
+
+/* 7 天内该单词的不认识 / 模糊次数（用于错词强化排序） */
+function wrongCounts(w) {
+  const t = todayStr();
+  const limit = addDays(t, -7);
+  let bad = 0, mid = 0;
+  (w.stats.history || []).forEach(h => {
+    if (h.d < limit) return;
+    if (h.r === 0) bad++;
+    else if (h.r === 1) mid++;
+  });
+  return { bad, mid };
 }
 
 function startStudy(mode, opts) {
@@ -1618,16 +1580,27 @@ function startStudy(mode, opts) {
   const t = todayStr();
   if (mode === 'learn') list = list.filter(w => !w.stats);
   else if (mode === 'review') list = list.filter(w => w.stats && w.stats.due <= t);
+  else if (mode === 'wrong') {
+    list = wrongWords7Days(list).sort((a, b) => {
+      const ca = wrongCounts(a), cb = wrongCounts(b);
+      if (cb.bad !== ca.bad) return cb.bad - ca.bad;       // 不认识次数倒序
+      if (cb.mid !== ca.mid) return cb.mid - ca.mid;       // 相同则模糊次数倒序
+      return byCreation(a, b);
+    }).slice(0, studyPerCount);
+  }
 
   if (!list.length) {
     alert(mode === 'learn' ? '没有未背过的新单词'
       : mode === 'review' ? '今天没有需要复习的单词'
+      : mode === 'wrong' ? '最近 7 天没有背过任何单词'
       : '没有可选的单词');
     return;
   }
 
-  if (mode === 'random') {
-    list = shuffle(list.slice()).slice(0, studyPerCount);
+  if (mode === 'random' || mode === 'wrong') {
+    /* 按顶部数量选好后打乱顺序进入背词页 */
+    list = shuffle(list.slice());
+    if (mode === 'random') list = list.slice(0, studyPerCount);
   } else {
     list = list.slice().sort(byCreation).slice(0, studyPerCount); // 创建时间升序，截取本次数量
   }
@@ -1785,6 +1758,7 @@ async function initApp() {
   initLibrary();
   initStudy();
   resetWordForm();
+  renderEntryAll(); // 渲染目录管理树与表单树（修复首次加载目录管理空白）
 
   document.getElementById('tabbar').addEventListener('click', e => {
     const btn = e.target.closest('.tab');
