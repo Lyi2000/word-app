@@ -211,6 +211,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
 .mode-btn.rand { background: linear-gradient(135deg, #f5a623, #f7bc55); }
 .mode-btn.wrong { background: linear-gradient(135deg, #e5484d, #ef6b6f); }
 .progress { text-align: center; color: var(--muted); font-size: 14px; padding: 4px 0 10px; }
+/* 学习页预留底部评分栏高度，避免内容被遮挡 */
+#studyCard { padding-bottom: 150px; }
 .word-card { text-align: center; }
 .word-line { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 14px 0 6px; }
 .big-word { font-size: 30px; font-weight: 700; word-break: break-word; }
@@ -240,7 +242,16 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
 .grade.bad { background: var(--danger); }
 .grade.mid { background: var(--mid); }
 .grade.good { background: var(--good); }
-#quitBtn { width: 100%; margin-bottom: 8px; }
+/* 学习中固定底部评分栏 */
+#studyBottomBar {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+  background: rgba(255,255,255,.97);
+  border-top: 1px solid var(--line);
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+#studyBottomBar .grade-row { margin: 0 0 8px; }
+#quitBtn { width: 100%; margin-bottom: 0; }
 .done-card { text-align: center; padding: 24px 14px; }
 .done-card h2 { font-size: 20px; }
 .done-line { display: flex; justify-content: center; gap: 16px; font-size: 16px; }
@@ -369,7 +380,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
         <button class="mode-btn rand" data-mode="random"><b>随机背词</b><span id="randomCount"></span></button>
         <button class="mode-btn wrong" data-mode="wrong"><b>错词强化</b><span id="wrongCount"></span></button>
       </div>
-      <p class="hint">规则：「错词强化」= 7 天内背过的词，按不认识次数倒序（相同按模糊次数倒序），取本次数量打乱顺序背；<br>「背新单词」「复习单词」「错词强化」完成的词严格按艾宾浩斯曲线（1/2/4/7/15/30/60 天）安排复习，当天没背的顺延出现；<br>「随机背词」不改变复习计划。</p>
+      <p class="hint">规则：「错词强化」= 7 天内背过的词，错词分 = 不认识次数 + 模糊次数÷4（4 次模糊 = 1 次不认识，<br>不足 4 次算 0）；点认识会抵消：先抵 1 次不认识，再抵 4 次模糊；分数为 0 的不进入强化，按分数从高到低排序；<br>复习严格按艾宾浩斯遗忘曲线：背完当天出现，之后第 1 / 2 / 6 / 31 天各出现一次，走完不再出现；<br>点认识/模糊/不认识不影响出现时间；该背的那天没背，顺延到下一天，不会消失；<br>「随机背词」不改变复习计划。</p>
     </div>
 
     <div id="studyCard" hidden>
@@ -386,14 +397,27 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
         </div>
         <div id="tipBox" class="tip-box" hidden></div>
         <div id="answerBox" class="answer" hidden></div>
-        <div class="grade-row" id="gradeRow">
-          <button class="grade bad" data-r="0">不认识</button>
-          <button class="grade mid" data-r="1">模糊</button>
-          <button class="grade good" data-r="2">认识</button>
-        </div>
-        <button class="btn ghost" id="quitBtn">结束本次学习</button>
       </div>
     </div>
+
+    <div id="studyDone" hidden>
+      <div class="card done-card">
+        <h2>本轮完成</h2>
+        <div id="doneStats"></div>
+        <button class="btn primary" id="backHomeBtn">返回</button>
+      </div>
+    </div>
+
+    <!-- 学习中固定在底部的评分栏（隐藏 tabbar，点击提示/释义时不动） -->
+    <div id="studyBottomBar" hidden>
+      <div class="grade-row" id="gradeRow">
+        <button class="grade bad" data-r="0">不认识</button>
+        <button class="grade mid" data-r="1">模糊</button>
+        <button class="grade good" data-r="2">认识</button>
+      </div>
+      <button class="btn ghost" id="quitBtn">结束本次学习</button>
+    </div>
+  </section>
 
     <div id="studyDone" hidden>
       <div class="card done-card">
@@ -654,35 +678,30 @@ function sensesHTML(w) {
   return (lines || '<div>（意思与所属单词相同）</div>') + tip;
 }
 
-/* ---------- 艾宾浩斯复习计划 ---------- */
-/* 按本轮最差表现计算：认识→间隔升级 1/2/4/7/15/30/60 天；模糊→间隔缩短；不认识→明天重现 */
-const INTERVALS = [1, 2, 4, 7, 15, 30, 60];
+/* ---------- 艾宾浩斯复习计划（严格曲线，与认识/模糊/不认识无关） ---------- */
+/* 艾宾浩斯遗忘曲线记忆临界点（天）：背完当天算第 0 天，
+   第 1 天、第 2 天、第 6 天、第 31 天各安排一次复习，之后不再出现。
+   间隔与点击的评价完全无关；认识/模糊/不认识只记入 history 供「错词强化」排序 */
+const EBBINGHAUS = [1, 2, 6, 31];
 
 function reviewWord(w, worst) {
   const t = todayStr();
-  if (!w.stats) w.stats = { level: 0, count: 0, due: t, history: [] };
+  if (!w.stats) w.stats = { learn: t, count: 0, due: null, history: [] };
   const s = w.stats;
-  s.count++;
+  s.count = (s.count || 0) + 1;
   s.history.push({ d: t, r: worst });
   if (s.history.length > 50) s.history = s.history.slice(-50);
 
-  if (worst === 2) {
-    s.level = Math.min(s.level + 1, INTERVALS.length - 1);
-  } else if (worst === 1) {
-    s.level = Math.max(s.level - 1, 0);
+  if (s.count > EBBINGHAUS.length) {
+    /* 曲线走完（学完当天 + 4 次复习全部完成），不再安排复习 */
+    s.due = null;
   } else {
-    s.level = 0;
+    /* 严格按曲线：第 N 次复习固定在第 N 个临界点那天。
+       该背的那天没背（顺延已完成，进度到了这一步但日期已过）
+       → 出现日期顺延到下一天 */
+    const strict = addDays(s.learn, EBBINGHAUS[s.count - 1]);
+    s.due = (strict > t) ? strict : addDays(t, 1);
   }
-
-  /* 严格按艾宾浩斯曲线：第 N 次认识后的间隔取 INTERVALS 序列
-     （认识 1 次后 1 天，2 次后 2 天，之后 4/7/15/30/60 天） */
-  const days = (worst === 2)
-    ? INTERVALS[Math.min(Math.max(s.level - 1, 0), INTERVALS.length - 1)]
-    : 1;
-  /* 当天没背/没复习的词会一直顺延出现（due <= 今天都会出现在复习队列），
-     完成时：按期复习的以原计划日期为锚点保持节奏，漏背的以今天为锚点重新起算 */
-  const base = (worst === 2 && s.due && s.due >= t) ? s.due : t;
-  s.due = addDays(base, days);
   s.last = t;
   saveState();
 }
@@ -1544,7 +1563,7 @@ function updateStudyCounts() {
   document.getElementById('learnCount').textContent =
     all.filter(w => !w.stats).length + ' 个新词';
   document.getElementById('reviewCount').textContent =
-    all.filter(w => w.stats && w.stats.due <= t).length + ' 个待复习';
+    all.filter(w => w.stats && w.stats.due && w.stats.due <= t).length + ' 个待复习';
   document.getElementById('randomCount').textContent =
     all.length + ' 个单词';
   document.getElementById('wrongCount').textContent =
@@ -1559,17 +1578,29 @@ function wrongWords7Days(pool) {
     w.stats.history.some(h => h.d >= limit));
 }
 
-/* 7 天内该单词的不认识 / 模糊次数（用于错词强化排序） */
-function wrongCounts(w) {
+/* 错词强化权重（7 天内）：
+   - 4 次模糊 = 1 次不认识（模糊不足 4 次直接算 0）
+   - 认识可以抵消：优先抵消 1 次不认识，其次抵消 4 次模糊（不足 4 次也一并清零）
+   返回以「不认识当量」计的错词分，用于从高到低排序 */
+function wrongScore(w) {
   const t = todayStr();
   const limit = addDays(t, -7);
-  let bad = 0, mid = 0;
+  let bad = 0, mid = 0, good = 0;
   (w.stats.history || []).forEach(h => {
     if (h.d < limit) return;
     if (h.r === 0) bad++;
     else if (h.r === 1) mid++;
+    else if (h.r === 2) good++;
   });
-  return { bad, mid };
+  /* 认识先抵消不认识 */
+  const cancelBad = Math.min(good, bad);
+  bad -= cancelBad;
+  good -= cancelBad;
+  /* 剩余认识抵消模糊：每 1 次认识抵 4 次模糊 */
+  mid = Math.max(0, mid - good * 4);
+  /* 模糊不足 4 次直接归 0；按 4 次 = 1 个不认识当量折算 */
+  mid = Math.floor(mid / 4);
+  return bad + mid;
 }
 
 function startStudy(mode, opts) {
@@ -1579,14 +1610,14 @@ function startStudy(mode, opts) {
 
   const t = todayStr();
   if (mode === 'learn') list = list.filter(w => !w.stats);
-  else if (mode === 'review') list = list.filter(w => w.stats && w.stats.due <= t);
+  else if (mode === 'review') list = list.filter(w => w.stats && w.stats.due && w.stats.due <= t);
   else if (mode === 'wrong') {
-    list = wrongWords7Days(list).sort((a, b) => {
-      const ca = wrongCounts(a), cb = wrongCounts(b);
-      if (cb.bad !== ca.bad) return cb.bad - ca.bad;       // 不认识次数倒序
-      if (cb.mid !== ca.mid) return cb.mid - ca.mid;       // 相同则模糊次数倒序
-      return byCreation(a, b);
-    }).slice(0, studyPerCount);
+    list = wrongWords7Days(list)
+      .map(w => ({ w, score: wrongScore(w) }))
+      .filter(x => x.score > 0)          // 无错词分（已抵消清零）的不进强化队列
+      .sort((a, b) => b.score - a.score) // 错词分从高到低
+      .map(x => x.w)
+      .slice(0, studyPerCount);
   }
 
   if (!list.length) {
@@ -1713,7 +1744,7 @@ function showDone() {
   const b = session.counts[0], m = session.counts[1], g = session.counts[2];
   const planNote = session.mode === 'random'
     ? '随机背不改变复习计划。'
-    : '完成的单词已按艾宾浩斯曲线更新复习计划。';
+    : '完成的单词已按艾宾浩斯遗忘曲线（第 1 / 2 / 6 / 31 天）安排复习。';
   document.getElementById('doneStats').innerHTML =
     `<p class="done-line"><span class="good-t">认识 ${g}</span><span class="mid-t">模糊 ${m}</span><span class="bad-t">不认识 ${b}</span></p>
      <p class="hint">本轮完成 ${session.done}/${session.total} 个单词。${planNote}</p>`;
@@ -1731,6 +1762,9 @@ function showStudyView(v) {
   document.getElementById('studyHome').hidden = v !== 'home';
   document.getElementById('studyCard').hidden = v !== 'card';
   document.getElementById('studyDone').hidden = v !== 'done';
+  /* 学习中：隐藏 tabbar，显示固定底部评分栏 */
+  document.getElementById('studyBottomBar').hidden = v !== 'card';
+  document.getElementById('tabbar').hidden = v === 'card';
 }
 
 /* ================= 应用入口 / 页面切换 ================= */
