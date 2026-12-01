@@ -211,8 +211,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
 .mode-btn.rand { background: linear-gradient(135deg, #f5a623, #f7bc55); }
 .mode-btn.wrong { background: linear-gradient(135deg, #e5484d, #ef6b6f); }
 .progress { text-align: center; color: var(--muted); font-size: 14px; padding: 4px 0 10px; }
-/* 学习页预留底部评分栏高度，避免内容被遮挡 */
-#studyCard { padding-bottom: 150px; }
 .word-card { text-align: center; }
 .word-line { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 14px 0 6px; }
 .big-word { font-size: 30px; font-weight: 700; word-break: break-word; }
@@ -242,13 +240,30 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
 .grade.bad { background: var(--danger); }
 .grade.mid { background: var(--mid); }
 .grade.good { background: var(--good); }
-/* 学习中固定底部评分栏 */
+/* 学习中：全屏 flex 布局（不用 position:fixed，根治 iOS Safari 全屏模式下
+   fixed 元素错位导致按钮点不到/点了乱滚的问题）；内容区内部滚动，底栏固定在文档流底部 */
+#page-study.study-active {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  z-index: 50; background: var(--bg);
+  display: flex; flex-direction: column;
+  overflow: hidden; max-width: none;
+}
+#studyScroll {
+  flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain; /* 防止整页橡皮筋滚动 */
+}
+#studyScroll .study-inner,
+#studyBottomBar .study-inner {
+  max-width: 560px; margin: 0 auto; width: 100%;
+}
+#page-study.study-active #studyScroll .study-inner {
+  padding: calc(env(safe-area-inset-top) + 12px) 12px 16px;
+}
 #studyBottomBar {
-  position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
-  background: rgba(255,255,255,.97);
+  flex: none;
   border-top: 1px solid var(--line);
+  background: #fff;
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 #studyBottomBar .grade-row { margin: 0 0 8px; }
 #quitBtn { width: 100%; margin-bottom: 0; }
@@ -305,7 +320,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
       <form id="wordForm">
         <div class="field-label">所属目录 / 所属单词 *（点击 ▸ 展开，默认折叠）</div>
         <div id="wDirs" class="dir-checks"></div>
-        <p class="hint" id="treeHint">普通单词：勾选目录（可多选）。</p>
+        <p class="hint" id="treeHint">普通单词：勾选一个目录（单选；同一个单词可以出现在多个目录，不做重复检查）。</p>
 
         <input type="text" id="wText" placeholder="单词 *" autocomplete="off" autocapitalize="off">
 
@@ -368,6 +383,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
 
   <!-- ============ 背单词 ============ -->
   <section class="page" id="page-study" hidden>
+    <div id="studyScroll">
+      <div class="study-inner">
     <div id="studyHome">
       <div class="card">
         <label class="check"><input type="checkbox" id="includeDerivedChk"> 背单词时包含派生词 / 扩展词 / 同义词</label>
@@ -407,23 +424,18 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
         <button class="btn primary" id="backHomeBtn">返回</button>
       </div>
     </div>
+      </div><!-- /study-inner -->
+    </div><!-- /studyScroll -->
 
-    <!-- 学习中固定在底部的评分栏（隐藏 tabbar，点击提示/释义时不动） -->
+    <!-- 学习中固定在页面底部的评分栏（正常文档流，不随内容滚动） -->
     <div id="studyBottomBar" hidden>
-      <div class="grade-row" id="gradeRow">
-        <button class="grade bad" data-r="0">不认识</button>
-        <button class="grade mid" data-r="1">模糊</button>
-        <button class="grade good" data-r="2">认识</button>
-      </div>
-      <button class="btn ghost" id="quitBtn">结束本次学习</button>
-    </div>
-  </section>
-
-    <div id="studyDone" hidden>
-      <div class="card done-card">
-        <h2>本轮完成</h2>
-        <div id="doneStats"></div>
-        <button class="btn primary" id="backHomeBtn">返回</button>
+      <div class="study-inner">
+        <div class="grade-row" id="gradeRow">
+          <button class="grade bad" data-r="0">不认识</button>
+          <button class="grade mid" data-r="1">模糊</button>
+          <button class="grade good" data-r="2">认识</button>
+        </div>
+        <button class="btn ghost" id="quitBtn">结束本次学习</button>
       </div>
     </div>
   </section>
@@ -857,8 +869,16 @@ function initEntry() {
   document.getElementById('wDirs').addEventListener('change', e => {
     const inp = e.target;
     if (inp.matches('input[data-dir]')) {
-      if (inp.checked) formCheckedDirs.add(inp.dataset.dir);
-      else formCheckedDirs.delete(inp.dataset.dir);
+      if (inp.checked) {
+        /* 单选：勾选一个目录自动取消其它目录 */
+        formCheckedDirs.clear();
+        document.querySelectorAll('#wDirs input[data-dir]').forEach(cb => {
+          if (cb !== inp) cb.checked = false;
+        });
+        formCheckedDirs.add(inp.dataset.dir);
+      } else {
+        formCheckedDirs.delete(inp.dataset.dir);
+      }
     }
   });
 
@@ -1060,9 +1080,9 @@ async function onWordSubmit(e) {
     return alert('主词一次只能添加一个单词；要一次添加多个请用下面的「添加同义词」');
   }
 
-  /* 目录校验 */
+  /* 目录校验：一个单词只属于一个目录（同名单词可存在于不同目录，不做重复检查） */
   const dirIds = [...formCheckedDirs].filter(id => findDir(id));
-  if (!dirIds.length) return alert('请至少勾选一个目录');
+  if (dirIds.length !== 1) return alert('请勾选一个目录');
   state.settings.lastDirIds = dirIds;
 
   /* 主词意思校验 */
@@ -1136,7 +1156,9 @@ function editWord(id) {
   editingWordId = id;
   document.getElementById('wText').value = w.text;
   formCheckedDirs.clear();
-  (w.dirIds || []).forEach(did => { if (findDir(did)) formCheckedDirs.add(did); });
+  /* 单选目录：旧数据若属于多个目录，只取第一个，保存后归一 */
+  const dir0 = (w.dirIds || []).find(did => findDir(did));
+  if (dir0) formCheckedDirs.add(dir0);
   renderFormDirTree();
   const rows = document.getElementById('senseRows');
   rows.innerHTML = '';
@@ -1157,10 +1179,9 @@ function resetWordForm() {
   editingWordId = null;
   removedChildIds.clear();
   formCheckedDirs.clear();
-  // 默认勾选上次使用的目录
-  (state.settings.lastDirIds || []).forEach(id => {
-    if (findDir(id)) formCheckedDirs.add(id);
-  });
+  // 默认勾选上次使用的目录（单选）
+  const lastDir = (state.settings.lastDirIds || []).find(id => findDir(id));
+  if (lastDir) formCheckedDirs.add(lastDir);
   document.getElementById('wordForm').reset();
   renderFormDirTree();
   const rows = document.getElementById('senseRows');
@@ -1497,7 +1518,11 @@ function initStudy() {
   document.querySelectorAll('.mode-btn').forEach(btn =>
     btn.addEventListener('click', () => startStudy(btn.dataset.mode)));
 
-  document.getElementById('gradeRow').addEventListener('click', e => {
+  /* 可靠点按绑定：iOS Safari 上手指稍有移动/轻微长按，click 会被
+     滚动意图或文本选择手势吞掉（表现为「点了没反应、换个地方点才行」）。
+     改为 touchstart 记录起点、touchend 判定位移 < 12px 即视为点按，
+     click 仅作为桌面浏览器兜底（用时间戳防止触屏双触发） */
+  bindTap(document.getElementById('gradeRow'), e => {
     const btn = e.target.closest('button[data-r]');
     if (!btn || !session) return;
     gradeClick(Number(btn.dataset.r));
@@ -1534,7 +1559,7 @@ function initStudy() {
     }
   });
 
-  document.getElementById('quitBtn').addEventListener('click', () => {
+  bindTap(document.getElementById('quitBtn'), () => {
     if (session && !confirm('确定要结束本次学习吗？未完成的单词不会被记录。')) return;
     endStudy();
   });
@@ -1543,6 +1568,31 @@ function initStudy() {
 
 function currentWord() {
   return session ? getWord(session.currentId) : null;
+}
+
+/* 可靠点按：touchend 判定真实点按（位移 < 12px），click 兜底鼠标操作。
+   双触发防护：触屏产生 click 后 800ms 内忽略 */
+function bindTap(el, handler) {
+  let sx = 0, sy = 0, touched = false, lastTouchTime = 0;
+  el.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { touched = false; return; }
+    sx = e.touches[0].clientX;
+    sy = e.touches[0].clientY;
+    touched = true;
+  }, { passive: true });
+  el.addEventListener('touchend', e => {
+    if (!touched) return;
+    touched = false;
+    lastTouchTime = Date.now();
+    const t = e.changedTouches && e.changedTouches[0];
+    if (!t) return;
+    if (Math.abs(t.clientX - sx) > 12 || Math.abs(t.clientY - sy) > 12) return;
+    handler(e);
+  }, { passive: true });
+  el.addEventListener('click', e => {
+    if (Date.now() - lastTouchTime < 800) return; // 触屏已处理过
+    handler(e);
+  });
 }
 
 function studyPool(dirId, inc) {
@@ -1762,9 +1812,12 @@ function showStudyView(v) {
   document.getElementById('studyHome').hidden = v !== 'home';
   document.getElementById('studyCard').hidden = v !== 'card';
   document.getElementById('studyDone').hidden = v !== 'done';
-  /* 学习中：隐藏 tabbar，显示固定底部评分栏 */
+  /* 学习中：隐藏 tabbar，显示底部评分栏；整页进入全屏 flex 布局 */
+  const page = document.getElementById('page-study');
+  page.classList.toggle('study-active', v === 'card');
   document.getElementById('studyBottomBar').hidden = v !== 'card';
   document.getElementById('tabbar').hidden = v === 'card';
+  if (v !== 'card') window.scrollTo(0, 0);
 }
 
 /* ================= 应用入口 / 页面切换 ================= */
