@@ -264,9 +264,19 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
   border-top: 1px solid var(--line);
   background: #fff;
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  /* 关键：告诉 Safari 这个区域永远不参与滚动手势，
+     按钮上的触摸不会被判定为「滚动意图」抢走（touchcancel），点按必触发 */
+  touch-action: none;
 }
 #studyBottomBar .grade-row { margin: 0 0 8px; }
 #quitBtn { width: 100%; margin-bottom: 0; }
+/* 按钮文字不可选中：长按按钮不会再把手势交给文本选择
+   （只在按钮标签上生效，「提示」里的文字仍可正常选中复制） */
+#studyBottomBar button {
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+/* 学习中锁死 body 文档滚动，杜绝滚动穿透到 fixed 全屏页背后 */
+body.study-lock { overflow: hidden; }
 .done-card { text-align: center; padding: 24px 14px; }
 .done-card h2 { font-size: 20px; }
 .done-line { display: flex; justify-content: center; gap: 16px; font-size: 16px; }
@@ -1508,6 +1518,11 @@ function renderStudyPerWheel() {
 
 function initStudy() {
   renderStudyPerWheel();
+  /* 学习页滑动拦截：底栏/进度区上的 touchmove 一律阻止（防止滚动穿透到
+     body 造成整页上下滑、橡皮筋抖动），只有内容区 #studyScroll 内放行 */
+  document.getElementById('page-study').addEventListener('touchmove', e => {
+    if (!e.target.closest('#studyScroll')) e.preventDefault();
+  }, { passive: false });
   document.getElementById('includeDerivedChk').checked = !!state.settings.includeDerived;
   document.getElementById('includeDerivedChk').addEventListener('change', e => {
     state.settings.includeDerived = e.target.checked;
@@ -1709,6 +1724,8 @@ function renderCard() {
   const need = session.touched[w.id] ? 3 : 2;
   document.getElementById('studyProgress').textContent =
     `已完成 ${session.done}/${session.total} · 队列剩 ${session.queue.length + 1} · 认识进度 ${k}/${need}`;
+  /* 每个新词回到顶部：防止滚动偏移逐轮累积导致底栏下沉、点按错位 */
+  document.getElementById('studyScroll').scrollTop = 0;
 
   document.getElementById('cardWord').textContent = w.text;
 
@@ -1812,9 +1829,10 @@ function showStudyView(v) {
   document.getElementById('studyHome').hidden = v !== 'home';
   document.getElementById('studyCard').hidden = v !== 'card';
   document.getElementById('studyDone').hidden = v !== 'done';
-  /* 学习中：隐藏 tabbar，显示底部评分栏；整页进入全屏 flex 布局 */
+  /* 学习中：隐藏 tabbar，显示底部评分栏；整页进入全屏 flex 布局并锁死 body 滚动 */
   const page = document.getElementById('page-study');
   page.classList.toggle('study-active', v === 'card');
+  document.body.classList.toggle('study-lock', v === 'card');
   document.getElementById('studyBottomBar').hidden = v !== 'card';
   document.getElementById('tabbar').hidden = v === 'card';
   if (v !== 'card') window.scrollTo(0, 0);
