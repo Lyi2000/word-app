@@ -386,8 +386,12 @@ body.study-lock { overflow: hidden; }
       <button class="btn" id="toggleAllBtn">显示全部释义</button>
       <button class="btn" id="toggleSelBtn">显示/隐藏所选目录释义</button>
     </div>
-    <p class="hint">点击目录名称显示/隐藏该目录下的单词；点击单词显示/隐藏其派生词、扩展词、同义词。勾选目录后点上方按钮，可整体显示/隐藏该目录下所有单词及派生词的释义；每个目录都有「随机背」按钮。</p>
+    <p class="hint">点击目录名称显示/隐藏该目录下的单词；点击单词显示/隐藏其派生词、扩展词、同义词。<br>勾选目录：勾选父级会自动选中全部子目录（含孙子级）；取消某个子目录，父目录自动取消；<br>勾选后点上方按钮可整体显示/隐藏这些目录下所有单词的释义。<br>底部按钮作用于勾选的目录（数量不受背单词页选择器影响）：<br>「随机背」= 勾选目录里所有单词（含没背过的）随机打乱，不加入复习计划；<br>「背单词」= 勾选目录里的单词按目录树从上往下顺序背，第一次背的词加入复习计划，已背过的纯练习不加。</p>
     <div id="dirTreeLib" class="tree"></div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn grow" id="libRandomBtn">随机背</button>
+      <button class="btn primary grow" id="libStudyBtn">背单词</button>
+    </div>
     <div id="libEmpty" class="empty" hidden>还没有目录或单词，先去「录入」添加吧。</div>
   </section>
 
@@ -407,7 +411,7 @@ body.study-lock { overflow: hidden; }
         <button class="mode-btn rand" data-mode="random"><b>随机背词</b><span id="randomCount"></span></button>
         <button class="mode-btn wrong" data-mode="wrong"><b>错词强化</b><span id="wrongCount"></span></button>
       </div>
-      <p class="hint">规则：「错词强化」= 7 天内背过的词，错词分 = 不认识次数 + 模糊次数÷4（4 次模糊 = 1 次不认识，<br>不足 4 次算 0）；点认识会抵消：先抵 1 次不认识，再抵 4 次模糊；分数为 0 的不进入强化，按分数从高到低排序；<br>复习严格按艾宾浩斯遗忘曲线：背完当天出现，之后第 1 / 2 / 6 / 31 天各出现一次，走完不再出现；<br>点认识/模糊/不认识不影响出现时间；该背的那天没背，顺延到下一天，不会消失；<br>「随机背词」不改变复习计划。</p>
+      <p class="hint">规则：「错词强化」= 7 天内背过的词，错词分 = 不认识次数 + 模糊次数÷4（4 次模糊 = 1 次不认识，<br>不足 4 次算 0）；点认识会抵消：先抵 1 次不认识，再抵 4 次模糊；分数为 0 的不进入强化，按分数从高到低排序；<br>复习严格按艾宾浩斯遗忘曲线：背完当天出现，之后第 1 / 2 / 6 / 31 天各出现一次，走完不再出现；<br>点认识/模糊/不认识不影响出现时间；该背的那天没背，顺延到下一天，不会消失；<br>「随机背词」只随机出现背过的单词，不改变复习计划。</p>
     </div>
 
     <div id="studyCard" hidden>
@@ -535,13 +539,27 @@ function migrateState(s) {
   });
 }
 
+/* 保存去抖：iOS 发起 IndexedDB put 时要在主线程同步克隆整个 state，
+   词库变大后这个克隆会造成可感知的顿挫（尤其评分出队瞬间）。
+   改为延迟 400ms 合并写入：先渲染界面，稍后再落盘；连背多个词也只写一次 */
+let saveTimer = null;
 function saveState() {
-  if (!state) return;
+  if (!state || saveTimer) return;
+  saveTimer = setTimeout(() => { saveTimer = null; doSave(); }, 400);
+}
+function doSave() {
   idbSet(STATE_KEY, state).catch(() => {
     try { localStorage.setItem('wordapp_v1', JSON.stringify(state)); }
     catch (e) { storageOK = false; }
   });
 }
+/* 切后台/关闭页面前立即落盘，防止去抖期间退出丢数据 */
+['visibilitychange', 'pagehide'].forEach(ev => document.addEventListener(ev, () => {
+  if (document.visibilityState === 'hidden' && state) {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    doSave();
+  }
+}));
 
 function uid() { return 'w' + (state.seq++); }
 
@@ -1211,6 +1229,14 @@ const expandedDirs = new Set();
 const expandedWords = new Set();
 
 function initLibrary() {
+  document.getElementById('libRandomBtn').addEventListener('click', () => {
+    if (!selectedDirsLib.size) return alert('请先在目录树中勾选目录');
+    startStudy('random', { dirIds: [...selectedDirsLib], includeDerived: true, noLimit: true });
+  });
+  document.getElementById('libStudyBtn').addEventListener('click', () => {
+    if (!selectedDirsLib.size) return alert('请先在目录树中勾选目录');
+    startStudy('mix', { dirIds: [...selectedDirsLib], includeDerived: true, noLimit: true });
+  });
   document.getElementById('toggleAllBtn').addEventListener('click', () => {
     showAllMeaning = !showAllMeaning;
     updateMeaningVisibility();
@@ -1258,11 +1284,64 @@ function isMeaningVisible(w) {
   return showAllMeaning || revealedSet.has(w.id);
 }
 
+/* ---------- 词库目录树：级联多选 ---------- */
+
+/* 某目录的所有子孙目录 id */
+function dirDescendants(id) {
+  const d = findDir(id);
+  const out = [];
+  (function walk(nodes) {
+    nodes.forEach(n => { out.push(n.id); walk(n.children); });
+  })(d ? d.children : []);
+  return out;
+}
+
+/* 某目录的父目录 id（无则 null） */
+function dirParentOf(id) {
+  let parent = null;
+  (function walk(nodes) {
+    nodes.forEach(n => {
+      if (n.children.some(c => c.id === id)) parent = n.id;
+      walk(n.children);
+    });
+  })(state.dirs);
+  return parent;
+}
+
+function syncLibCheckbox(id, checked) {
+  const c = document.querySelector(`#dirTreeLib input[data-dir="${id}"]`);
+  if (c) c.checked = checked;
+}
+
 function onLibChange(e) {
   const cb = e.target.closest('input[data-dir]');
   if (!cb) return;
-  if (cb.checked) selectedDirsLib.add(cb.dataset.dir);
-  else selectedDirsLib.delete(cb.dataset.dir);
+  const id = cb.dataset.dir;
+
+  if (cb.checked) {
+    /* 勾选父级：所有子孙目录（含孙子）一并选中 */
+    selectedDirsLib.add(id);
+    dirDescendants(id).forEach(did => {
+      selectedDirsLib.add(did);
+      syncLibCheckbox(did, true);
+    });
+  } else {
+    /* 取消自身：子孙一并取消 */
+    selectedDirsLib.delete(id);
+    dirDescendants(id).forEach(did => {
+      selectedDirsLib.delete(did);
+      syncLibCheckbox(did, false);
+    });
+    /* 向上：父目录只要有任一子目录没被全选，就不再选中 */
+    let p = dirParentOf(id);
+    while (p) {
+      const pd = findDir(p);
+      if (pd && pd.children.every(c => selectedDirsLib.has(c.id))) break;
+      selectedDirsLib.delete(p);
+      syncLibCheckbox(p, false);
+      p = dirParentOf(p);
+    }
+  }
 }
 
 function onLibClick(e) {
@@ -1279,8 +1358,6 @@ function onLibClick(e) {
     const wid = t.dataset.wid;
     if (expandedWords.has(wid)) expandedWords.delete(wid); else expandedWords.add(wid);
     renderLibrary();
-  } else if (act === 'random') {
-    startStudy('random', { dirId: node.dataset.id, includeDerived: true });
   } else if (act === 'eye') {
     const wid = t.dataset.wid;
     if (revealedSet.has(wid)) revealedSet.delete(wid); else revealedSet.add(wid);
@@ -1320,8 +1397,7 @@ function renderLibDirs(nodes, depth, parent) {
       <button class="arrow" data-act="toggle">${expandedDirs.has(n.id) ? '▾' : '▸'}</button>
       <label class="dir-checkbox"><input type="checkbox" data-dir="${n.id}" ${selectedDirsLib.has(n.id) ? 'checked' : ''}></label>
       <span class="dir-name" data-act="toggle">${esc(n.name)}</span>
-      <span class="dir-count">${wordsUnderDir(n.id, true).length}词</span>
-      <button class="mini" data-act="random">随机背</button>`;
+      <span class="dir-count">${wordsUnderDir(n.id, true).length}词</span>`;
     wrap.appendChild(row);
 
     const children = document.createElement('div');
@@ -1353,7 +1429,7 @@ function buildWordRow(w, depth) {
     </button>
     <button class="mini" data-act="tip" data-wid="${w.id}">释义</button>
     <div class="word-meaning">${sensesHTML(w)}</div>
-    <div class="word-tip" hidden>${w.tip ? '注释：' + esc(w.tip) : ''}</div>`;
+    <div class="word-tip" hidden>${sensesHTML(w)}</div>`;
   if (kids.length && expanded) {
     const box = document.createElement('div');
     box.className = 'derived-box';
@@ -1586,6 +1662,8 @@ function currentWord() {
 }
 
 /* 可靠点按：touchend 判定真实点按（位移 < 12px），click 兜底鼠标操作。
+   touchend 里 preventDefault()：终结本次触摸的手势识别，Safari 不再把它当作
+   双击缩放的「第一下」，快速连点不会被双击判定吞掉（touchcancel）；
    双触发防护：触屏产生 click 后 800ms 内忽略 */
 function bindTap(el, handler) {
   let sx = 0, sy = 0, touched = false, lastTouchTime = 0;
@@ -1595,15 +1673,17 @@ function bindTap(el, handler) {
     sy = e.touches[0].clientY;
     touched = true;
   }, { passive: true });
+  el.addEventListener('touchcancel', () => { touched = false; });
   el.addEventListener('touchend', e => {
     if (!touched) return;
     touched = false;
     lastTouchTime = Date.now();
+    e.preventDefault(); /* 关键：终结双击判定，连点不丢 */
     const t = e.changedTouches && e.changedTouches[0];
     if (!t) return;
     if (Math.abs(t.clientX - sx) > 12 || Math.abs(t.clientY - sy) > 12) return;
     handler(e);
-  }, { passive: true });
+  }, { passive: false });
   el.addEventListener('click', e => {
     if (Date.now() - lastTouchTime < 800) return; // 触屏已处理过
     handler(e);
@@ -1621,6 +1701,26 @@ function studyPool(dirId, inc) {
   return list;
 }
 
+/* 按目录树从上往下的顺序收集选中目录里的单词（含派生词挂在父词后面，自动去重） */
+function wordsInTreeOrder(selectedIds, inc) {
+  const sel = new Set(selectedIds);
+  const seen = new Set();
+  const out = [];
+  function addWord(w) {
+    if (!w || seen.has(w.id)) return;
+    seen.add(w.id);
+    out.push(w);
+    if (inc) childWords(w.id).forEach(addWord);
+  }
+  (function walk(nodes) {
+    nodes.forEach(n => {
+      if (sel.has(n.id)) dirRootWords(n.id).forEach(addWord);
+      walk(n.children);
+    });
+  })(state.dirs);
+  return out;
+}
+
 function updateStudyCounts() {
   const inc = !!state.settings.includeDerived;
   const all = studyPool(null, inc);
@@ -1630,7 +1730,7 @@ function updateStudyCounts() {
   document.getElementById('reviewCount').textContent =
     all.filter(w => w.stats && w.stats.due && w.stats.due <= t).length + ' 个待复习';
   document.getElementById('randomCount').textContent =
-    all.length + ' 个单词';
+    all.filter(w => w.stats).length + ' 个背过';
   document.getElementById('wrongCount').textContent =
     wrongWords7Days(all).length + ' 个';
 }
@@ -1671,11 +1771,15 @@ function wrongScore(w) {
 function startStudy(mode, opts) {
   opts = opts || {};
   const inc = opts.includeDerived !== undefined ? opts.includeDerived : !!state.settings.includeDerived;
-  let list = studyPool(opts.dirId, inc);
+  /* 词库页入口：传 dirIds（勾选的目录）+ noLimit（数量不受背单词页选择器影响） */
+  let list = opts.dirIds ? wordsInTreeOrder(opts.dirIds, inc) : studyPool(opts.dirId, inc);
 
   const t = todayStr();
   if (mode === 'learn') list = list.filter(w => !w.stats);
   else if (mode === 'review') list = list.filter(w => w.stats && w.stats.due && w.stats.due <= t);
+  else if (mode === 'random' && !opts.dirIds) list = list.filter(w => w.stats);
+  /* 背单词页「随机背词」只出现背过的单词；
+     词库「随机背」（带 dirIds）= 勾选目录下所有单词打乱背，不过滤 */
   else if (mode === 'wrong') {
     list = wrongWords7Days(list)
       .map(w => ({ w, score: wrongScore(w) }))
@@ -1689,14 +1793,23 @@ function startStudy(mode, opts) {
     alert(mode === 'learn' ? '没有未背过的新单词'
       : mode === 'review' ? '今天没有需要复习的单词'
       : mode === 'wrong' ? '最近 7 天没有背过任何单词'
+      : mode === 'random' ? (opts.dirIds ? '选中的目录里没有单词' : '还没有背过的单词，随机背只出现背过的单词')
+      : mode === 'mix' ? (opts.dirIds ? '选中的目录里没有单词' : '没有可选的单词')
       : '没有可选的单词');
     return;
   }
 
   if (mode === 'random' || mode === 'wrong') {
-    /* 按顶部数量选好后打乱顺序进入背词页 */
+    /* 按顶部数量选好后打乱顺序进入背词页；词库入口 noLimit 不截断 */
     list = shuffle(list.slice());
-    if (mode === 'random') list = list.slice(0, studyPerCount);
+    if (mode === 'random' && !opts.noLimit) list = list.slice(0, studyPerCount);
+  } else if (mode === 'mix' && opts.dirIds) {
+    /* 词库「背单词」：保持目录树从上往下的顺序，全部进入队列 */
+  } else if (mode === 'mix') {
+    /* 没背过的排前面（第一次背=背新单词），背过的排后面 */
+    list = list.slice()
+      .sort((a, b) => (!!a.stats ? 1 : 0) - (!!b.stats ? 1 : 0) || byCreation(a, b))
+      .slice(0, studyPerCount);
   } else {
     list = list.slice().sort(byCreation).slice(0, studyPerCount); // 创建时间升序，截取本次数量
   }
@@ -1780,7 +1893,15 @@ function applyGrade(r) {
   if (r === 2) {
     session.knows[id] = (session.knows[id] || 0) + 1;
     if (session.knows[id] >= need) {
-      if (session.mode !== 'random') reviewWord(w, session.worst[id]);
+      /* 计划写入：
+         - learn/review/wrong：正常按艾宾浩斯写入
+         - mix（词库「背单词」）：第一次背的词写入计划，背过的纯练习不影响计划
+         - random：不改变复习计划 */
+      if (session.mode === 'mix') {
+        if (!w.stats) reviewWord(w, session.worst[id]);
+      } else if (session.mode !== 'random') {
+        reviewWord(w, session.worst[id]);
+      }
       session.done++;
       delete session.knows[id];
       delete session.touched[id];
@@ -1811,7 +1932,9 @@ function showDone() {
   const b = session.counts[0], m = session.counts[1], g = session.counts[2];
   const planNote = session.mode === 'random'
     ? '随机背不改变复习计划。'
-    : '完成的单词已按艾宾浩斯遗忘曲线（第 1 / 2 / 6 / 31 天）安排复习。';
+    : session.mode === 'mix'
+      ? '首次背的词已按艾宾浩斯曲线加入复习计划；背过的词纯练习，不影响复习计划。'
+      : '完成的单词已按艾宾浩斯遗忘曲线（第 1 / 2 / 6 / 31 天）安排复习。';
   document.getElementById('doneStats').innerHTML =
     `<p class="done-line"><span class="good-t">认识 ${g}</span><span class="mid-t">模糊 ${m}</span><span class="bad-t">不认识 ${b}</span></p>
      <p class="hint">本轮完成 ${session.done}/${session.total} 个单词。${planNote}</p>`;
